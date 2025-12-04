@@ -1,0 +1,21 @@
+# Secrets
+.env
+*.env
+secrets/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.env
+
+# Logs
+logs/
+*.log
+
+# Data (never commit actual data!)
+data/
+!data/groups/.gitkeep
+
+# Docker
+.dockerignore

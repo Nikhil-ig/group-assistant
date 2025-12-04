@@ -1,0 +1,10 @@
+{
+    "welcome_msg": "?? Welcome {user}! Please read the rules.",
+    "delete_links": false,
+    "delete_spam": true,
+    "spam_threshold": 5,
+    "custom_commands": {
+        "rules": "1. Be respectful\n2. No spam\n3. English only",
+        "help": "Use /setwelcome to customize messages\n/rules for group rules"
+    }
+}
