@@ -1,13 +1,13 @@
 [tool.poetry]
 name = "telegram-group-assistant"
-version = "1.0.0"
+package-mode = false
 description = "Multi-group Telegram assistant bot"
 authors = ["Your Name <you@email.com>"]
 
 [tool.poetry.dependencies]
 python = "^3.11"
 aiogram = "^3.4.1"
-aioredis = "^2.0.1"
+redis = "^5.0.0"
 sqlalchemy = "^2.0.25"
 asyncpg = "^0.28.0"
 python-dotenv = "^1.0.0"
@@ -15,7 +15,8 @@ stripe = "^8.3.0"
 fastapi = "^0.109.0"
 uvicorn = "^0.27.0"
 pydantic = "^2.6.0"
-hmac = "^2023.9"
+pydantic-settings = "^2.2.0"
+
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^7.4.4"

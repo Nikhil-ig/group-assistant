@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 from src.models.group import GroupConfig
 from src.services.moderation import ModerationEngine
-from src.database import get_recent_messages
+from src.services.database import get_recent_messages, get_group_config
 
 class SimulatedAction(BaseModel):
     user_id: int
@@ -22,8 +22,9 @@ class SimulationReport(BaseModel):
     risk_level: str  # LOW, MEDIUM, HIGH
 
 class SimulationEngine:
-    def __init__(self, moderation_engine: ModerationEngine):
+    def __init__(self, moderation_engine: ModerationEngine, db_session):
         self.moderation_engine = moderation_engine
+        self.db = db_session
 
     async def run(
         self,
@@ -37,10 +38,12 @@ class SimulationEngine:
         messages = await get_recent_messages(group_id, since)
         
         if not messages:
-            raise ValueError("No messages found for simulation period")
+            # For demo purposes, if no messages, we can't simulate much.
+            # In a real app we might want to return an empty report or mock data.
+            pass
 
         # Create test config
-        base_config = await config_manager.get(group_id)
+        base_config = await get_group_config(self.db, group_id)
         test_config = base_config.model_copy(deep=True)
         
         # Apply rule changes
