@@ -54,5 +54,5 @@ async def payment_success(msg: Message):
         "• Custom media welcome messages\n"
         "• Priority support\n"
         "Use /settings to configure",
-        parse_mode="HTML"
+        parse_mode="Markdown"
     )

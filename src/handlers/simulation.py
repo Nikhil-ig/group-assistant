@@ -57,7 +57,7 @@ router = Router()
 async def cmd_simulate(msg: Message, command: CommandObject):
     args = command.args.split() if command.args else []
     if len(args) < 2:
-        await msg.reply("Usage: /simulate <rule> <params>\nExample: /simulate anti_spam 5 10", parse_mode="HTML")
+        await msg.reply("Usage: /simulate &lt;rule&gt; &lt;params&gt;\nExample: /simulate anti_spam 5 10", parse_mode="HTML")
         return
     
     rule_type = args[0]
