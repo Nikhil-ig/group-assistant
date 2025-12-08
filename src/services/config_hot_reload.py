@@ -6,10 +6,9 @@ import time
 from typing import Dict, Any, Optional, List
 import redis.asyncio as redis
 from aiogram import Bot
-from sqlalchemy.ext.asyncio import AsyncSession
 from src.config.settings import settings
-from src.services.database import get_group_config, AsyncSessionLocal
-from src.models.pydantic_models import GroupConfig
+from src.services.database import get_group_config
+from src.models.group import GroupConfig
 from src.utils.decorators import async_retry, circuit_breaker
 import logging
 
@@ -238,12 +237,12 @@ class ConfigHotReloader:
             try:
                 logger.info(f"[bold blue]🔄 Processing config update for group {group_id}[/]", extra={"markup": True})
                 
-                # Get fresh config from database
-                async with AsyncSessionLocal() as session:
-                    config = await get_group_config(session, group_id)
-                
-                # Update local cache
-                self.local_cache[group_id] = config.model_dump(mode='json')
+                # Get fresh config from database (MongoDB now)
+                config_data = await get_group_config(group_id)
+                if config_data:
+                    config = GroupConfig(**config_data)
+                    # Update local cache
+                    self.local_cache[group_id] = json.loads(config.model_dump_json())
                 
                 # Update Redis cache with TTL
                 if await self._ensure_redis_connection():
@@ -296,13 +295,13 @@ class ConfigHotReloader:
                     self.local_cache[group_id] = config_data
                     return GroupConfig.model_validate(config_data)
             
-            # Fetch from database if not in cache
-            async with AsyncSessionLocal() as session:
-                config = await get_group_config(session, group_id)
-            
-            # Update caches
-            config_data = config.model_dump(mode='json')
-            self.local_cache[group_id] = config_data
+            # Fetch from database if not in cache (MongoDB now)
+            config_data = await get_group_config(group_id)
+            if config_data:
+                config = GroupConfig(**config_data)
+                # Update caches
+                config_json = json.loads(config.model_dump_json())
+                self.local_cache[group_id] = config_json
             
             if await self._ensure_redis_connection():
                 await self.redis.setex(

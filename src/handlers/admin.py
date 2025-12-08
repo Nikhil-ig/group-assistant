@@ -11,12 +11,13 @@ import asyncio
 import html
 import re
 from functools import wraps
-from sqlalchemy import select, func, desc
-from sqlalchemy.orm import aliased
-from src.services.database import AsyncSessionLocal, get_group_config, update_welcome, add_chat_message
+from src.services.database import (
+    get_group_config, update_welcome, add_chat_message,
+    add_ban, remove_ban, add_warning, log_action, add_rule, get_rules
+)
 from src.models.group import (
-    Ban, Member, Group, Warning, BlacklistedItem, Log, Rule,
-    ChatMessage
+    BanSchema, MemberSchema, WarningSchema, LogSchema, RuleSchema,
+    ChatMessageSchema
 )
 from src.utils.admin_utils import is_admin, requires_admin  # This should now work
 from src.config.settings import settings

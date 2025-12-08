@@ -18,12 +18,25 @@ def verify_stripe_webhook(charge_id: str) -> bool:
     except stripe.error.StripeError:
         return False
 
-async def activate_premium(group_id: int, months: int, db_session):
-    # This would update the group's premium status in the DB
-    # For now we'll just print it
-    print(f"Activating premium for group {group_id} for {months} months")
-    # In real implementation:
-    # group = await get_group_config(db_session, group_id)
-    # group.is_premium = True
-    # group.premium_expiry = ...
-    # await db_session.commit()
+async def activate_premium(group_id: int, months: int):
+    """Update group's premium status in MongoDB."""
+    from src.services.database import update_group_config, get_group_config
+    from src.models.group import GroupConfig
+    
+    try:
+        # Get current config
+        config = await get_group_config(group_id)
+        if not config:
+            config_data = GroupConfig(group_id=group_id)
+        else:
+            config_data = GroupConfig(**config)
+        
+        # Mark as premium
+        config_data.is_premium = True
+        config_data.premium_months = months
+        
+        # Save to DB
+        await update_group_config(group_id, config_data)
+        print(f"✓ Premium activated for group {group_id} for {months} months")
+    except Exception as e:
+        print(f"✗ Error activating premium: {e}")

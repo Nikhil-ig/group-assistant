@@ -6,7 +6,6 @@ from aiogram.filters import Command
 
 from src.config.settings import settings
 from src.services.payments import verify_stripe_webhook, activate_premium
-from src.services.database import AsyncSessionLocal
 
 router = Router()
 
@@ -52,10 +51,8 @@ async def payment_success(msg: Message):
         print("Fake payment attempt")
         return
     
-    # Activate premium
-    session = AsyncSessionLocal()
-    await activate_premium(group_id, 1, session)
-    await session.close()
+    # Activate premium (now async with MongoDB)
+    await activate_premium(group_id, 1)
     
     # Notify group
     await msg.answer(

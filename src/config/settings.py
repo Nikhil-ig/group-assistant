@@ -11,11 +11,8 @@ class Settings(BaseSettings):
     BOT_USERNAME: str = "guardian_bot"
     INSTANCE_ID: str = os.getenv("HOSTNAME", "local")
     
-    # Database configuration
-    DB_URL: str
-    DB_POOL_SIZE: int = 10
-    DB_MAX_OVERFLOW: int = 20
-    DB_TIMEOUT: float = 30.0
+    # Database configuration (MongoDB)
+    MONGODB_URL: str = "mongodb://localhost:27017/botdb"
     
     # Redis configuration
     REDIS_URL: str
@@ -103,8 +100,8 @@ settings = Settings()
 # Validate critical settings
 if not settings.BOT_TOKEN:
     raise ValueError("BOT_TOKEN is required in environment variables")
-if not settings.DB_URL:
-    raise ValueError("DB_URL is required in environment variables")
+if not settings.MONGODB_URL:
+    raise ValueError("MONGODB_URL is required in environment variables")
 if not settings.REDIS_URL:
     raise ValueError("REDIS_URL is required in environment variables")
 if not settings.HOTRELOAD_SECRET:

@@ -10,12 +10,13 @@ from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import BotCommand
 from src.config.settings import settings
-from src.services.database import init_db
+from src.services.database import init_db, close_db
 from src.services.cache_manager import CacheManager
 from src.services.metrics import MetricsCollector
 from src.services.rate_limiter import RateLimiter
 from src.services.config_hot_reload import ConfigHotReloader
-from src.handlers import admin, events, report, payments, simulation
+# from src.handlers import admin  # Temporarily disabled - needs MongoDB refactoring
+from src.handlers import events, report, payments
 from src.utils.startup_checks import perform_startup_checks
 
 logger = logging.getLogger("guardian_bot")
@@ -98,7 +99,8 @@ async def lifespan(app: any) -> AsyncGenerator[None, None]:
         # Graceful shutdown with timeout
         shutdown_tasks = [
             cache_manager.close(),
-            bot_manager.close()
+            bot_manager.close(),
+            close_db()
         ]
         
         done, pending = await asyncio.wait(shutdown_tasks, timeout=10.0)
@@ -116,11 +118,11 @@ storage = RedisStorage.from_url(
 dp = Dispatcher(storage=storage)
 
 # Include routers
-dp.include_router(admin.router)
+# dp.include_router(admin.router)  # Temporarily disabled
 dp.include_router(events.router)
 dp.include_router(report.router)
 dp.include_router(payments.router)
-dp.include_router(simulation.router)
+# dp.include_router(simulation.router)  # simulation is a service, not a handler
 
 # Global middleware for metrics, logging, and rate limiting
 @dp.update.outer_middleware
@@ -153,8 +155,10 @@ async def metrics_middleware(handler, event, data):
             
         # Log successful request
         if hasattr(event, 'message') and event.message:
+            from_user = getattr(event, 'from_user', None) or getattr(event.message, 'from_user', None)
+            user_name = from_user.full_name if from_user else "Unknown"
             logger.debug(
-                f"[bold cyan]✅ Processed[/] [green]{event.message.text}[/] from [bold yellow]{event.from_user.full_name}[/] "
+                f"[bold cyan]✅ Processed[/] [green]{event.message.text}[/] from [bold yellow]{user_name}[/] "
                 f"(ID: {user_id}) in [bold magenta]{event.chat.title or 'Private'}[/] (ID: {chat_id}) - "
                 f"[bold green]{duration:.2f}s[/]",
                 extra={"markup": True}

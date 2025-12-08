@@ -1,315 +1,375 @@
-# # src/services/database.py
+"""
+Async MongoDB database layer using Motor driver.
+Replaces SQLAlchemy with pure async MongoDB operations.
+"""
 
-# from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-# from sqlalchemy.orm import sessionmaker
-# from sqlalchemy import select, desc
-# from typing import Optional, List
-# from datetime import datetime, timedelta
-# import random
-
-# from src.config.settings import settings
-# from src.models.group import (
-#     Group, GroupConfig, Base, Member, Ban, Rule, ChatMessage,
-#     MemberSchema, BanSchema, RuleSchema, ChatMessageSchema
-# )
-
-# # Database Setup
-# engine = create_async_engine(settings.DB_URL, echo=False)
-# AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-
-# async def init_db():
-#     try:
-#         async with engine.begin() as conn:
-#             await conn.run_sync(Base.metadata.create_all)
-#     except (OSError, Exception) as e:
-#         import sys
-#         print(f"\n{'='*60}", file=sys.stderr)
-#         print(f"CRITICAL DATABASE ERROR: Could not connect to PostgreSQL", file=sys.stderr)
-#         print(f"{'='*60}", file=sys.stderr)
-#         print(f"Error details: {str(e)}", file=sys.stderr)
-#         print(f"Target DB_URL: {settings.DB_URL.replace(settings.DB_URL.split(':')[2].split('@')[0], '******') if '@' in settings.DB_URL else settings.DB_URL}", file=sys.stderr)
-#         print(f"\nPossible fixes:", file=sys.stderr)
-#         print(f"1. Check if Docker containers are running: 'docker ps'", file=sys.stderr)
-#         print(f"2. Check if .env file exists and has correct POSTGRES_* values", file=sys.stderr)
-#         print(f"3. Ensure 'DB_URL' in .env matches the container credentials", file=sys.stderr)
-#         print(f"{'='*60}\n", file=sys.stderr)
-#         sys.exit(1)
-
-# async def get_group_config(session: AsyncSession, group_id: int) -> GroupConfig:
-#     """Get group config, creating default if not exists"""
-#     stmt = select(Group).where(Group.id == group_id)
-#     result = await session.execute(stmt)
-#     group = result.scalar_one_or_none()
-    
-#     if not group:
-#         group = Group(id=group_id, group_name="New Group")
-#         session.add(group)
-#         await session.commit()
-#         await session.refresh(group)
-        
-#     return group.to_pydantic()
-
-# async def update_welcome(session: AsyncSession, group_id: int, message: str):
-#     stmt = select(Group).where(Group.id == group_id)
-#     result = await session.execute(stmt)
-#     group = result.scalar_one_or_none()
-    
-#     if group:
-#         group.welcome_msg = message
-#         await session.commit()
-
-# # --- New Features ---
-
-# async def get_members(session: AsyncSession, group_id: int) -> List[MemberSchema]:
-#     stmt = select(Member).where(Member.group_id == group_id)
-#     result = await session.execute(stmt)
-#     return [
-#         MemberSchema(
-#             user_id=m.user_id, full_name=m.full_name, username=m.username,
-#             status=m.status, join_date=m.join_date
-#         ) for m in result.scalars().all()
-#     ]
-
-# async def get_bans(session: AsyncSession, group_id: int) -> List[BanSchema]:
-#     stmt = select(Ban).where(Ban.group_id == group_id)
-#     result = await session.execute(stmt)
-#     return [
-#         BanSchema(user_id=b.user_id, reason=b.reason, banned_at=b.banned_at)
-#         for b in result.scalars().all()
-#     ]
-
-# async def get_rules(session: AsyncSession, group_id: int) -> List[RuleSchema]:
-#     stmt = select(Rule).where(Rule.group_id == group_id)
-#     result = await session.execute(stmt)
-#     return [
-#         RuleSchema(id=r.id, text=r.text, created_at=r.created_at)
-#         for r in result.scalars().all()
-#     ]
-
-# async def get_chat_history(session: AsyncSession, group_id: int, limit: int = 50) -> List[ChatMessageSchema]:
-#     stmt = select(ChatMessage).where(ChatMessage.group_id == group_id).order_by(desc(ChatMessage.created_at)).limit(limit)
-#     result = await session.execute(stmt)
-#     msgs = result.scalars().all()
-#     return [
-#         ChatMessageSchema(
-#             id=m.id, user_id=m.user_id, user_name=m.user_name,
-#             text=m.text, created_at=m.created_at, is_admin_reply=m.is_admin_reply
-#         ) for m in msgs
-#     ][::-1] # Reverse to show oldest first
-
-# async def add_chat_message(session: AsyncSession, group_id: int, user_id: int, user_name: str, text: str, is_admin: bool = False):
-#     msg = ChatMessage(
-#         group_id=group_id, user_id=user_id, user_name=user_name,
-#         text=text, is_admin_reply=is_admin
-#     )
-#     session.add(msg)
-#     await session.commit()
-
-# async def seed_dummy_data(session: AsyncSession, group_id: int):
-#     """Populate DB with fake data for testing"""
-#     # 1. Ensure Group
-#     await get_group_config(session, group_id)
-    
-#     # 2. Add Members
-#     names = ["Alice", "Bob", "Charlie", "David", "Eve", "Frank", "Grace"]
-#     for i, name in enumerate(names):
-#         m = Member(
-#             group_id=group_id, user_id=1000+i, full_name=name,
-#             username=f"user_{name.lower()}", status="member",
-#             join_date=datetime.utcnow() - timedelta(days=random.randint(1, 30))
-#         )
-#         session.add(m)
-    
-#     # 3. Add Bans
-#     b = Ban(group_id=group_id, user_id=999, reason="Spamming links", banned_at=datetime.utcnow())
-#     session.add(b)
-    
-#     # 4. Add Rules
-#     rules = ["No spamming", "Be respectful", "No NSFW content", "English only"]
-#     for r in rules:
-#         session.add(Rule(group_id=group_id, text=r))
-        
-#     # 5. Add Chat History
-#     messages = [
-#         ("Alice", "Hello everyone!"),
-#         ("Bob", "Hi Alice, welcome!"),
-#         ("Charlie", "Is this the official group?"),
-#         ("David", "Yes it is."),
-#         ("Eve", "I have a question about the bot."),
-#         ("Frank", "Ask away!"),
-#     ]
-#     for name, text in messages:
-#         # Find user_id from seeded members (simple hack)
-#         uid = 1000 + names.index(name) if name in names else 2000
-#         session.add(ChatMessage(
-#             group_id=group_id, user_id=uid, user_name=name, text=text,
-#             created_at=datetime.utcnow() - timedelta(minutes=random.randint(1, 60))
-#         ))
-        
-#     await session.commit()
-
-# # Mock function for message retrieval (would normally connect to a message archive)
-# async def get_recent_messages(group_id: int, since: datetime) -> List:
-#     # In a real app, this would query a messages table
-#     return []
-
-# src/services/database.py
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy import select, desc
-from typing import Optional, List
-from datetime import datetime, timedelta
-import random
-
+import logging
+from typing import Optional, List, Dict, Any
+from datetime import datetime
+from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from pymongo import ASCENDING, DESCENDING
 from src.config.settings import settings
-# At the top of src/services/database.py, replace the import line with:
 from src.models.group import (
-    Group, Base, Member, Ban, Rule, ChatMessage,
-    Member as MemberModel,
-    Ban as BanModel,
-    Rule as RuleModel,
-    ChatMessage as ChatMessageModel
-)
-from src.models.pydantic_models import (
-    GroupConfig, MemberSchema, BanSchema, RuleSchema, ChatMessageSchema
+    GroupConfig, MemberSchema, BanSchema, WarningSchema, 
+    RuleSchema, ChatMessageSchema, BlacklistedItemSchema, LogSchema
 )
 
-# Database Setup
-engine = create_async_engine(settings.DB_URL, echo=False)
-AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+logger = logging.getLogger(__name__)
 
-async def init_db():
+# Global MongoDB connection
+_db: Optional[AsyncIOMotorDatabase] = None
+
+
+async def init_db() -> None:
+    """Initialize MongoDB connection and create indexes."""
+    global _db
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-    except (OSError, Exception) as e:
-        import sys
-        print(f"\n{'='*60}", file=sys.stderr)
-        print(f"CRITICAL DATABASE ERROR: Could not connect to PostgreSQL", file=sys.stderr)
-        print(f"{'='*60}", file=sys.stderr)
-        print(f"Error details: {str(e)}", file=sys.stderr)
-        print(f"Target DB_URL: {settings.DB_URL.replace(settings.DB_URL.split(':')[2].split('@')[0], '******') if '@' in settings.DB_URL else settings.DB_URL}", file=sys.stderr)
-        print(f"\nPossible fixes:", file=sys.stderr)
-        print(f"1. Check if Docker containers are running: 'docker ps'", file=sys.stderr)
-        print(f"2. Check if .env file exists and has correct POSTGRES_* values", file=sys.stderr)
-        print(f"3. Ensure 'DB_URL' in .env matches the container credentials", file=sys.stderr)
-        print(f"{'='*60}\n", file=sys.stderr)
-        sys.exit(1)
+        client = AsyncIOMotorClient(settings.MONGODB_URL)
+        _db = client.botdb
+        await _db.command("ping")
+        logger.info("✓ MongoDB connected successfully")
+        await create_indexes()
+    except Exception as e:
+        logger.error(f"✗ MongoDB connection failed: {e}")
+        raise
 
-async def get_group_config(session: AsyncSession, group_id: int) -> GroupConfig:
-    """Get group config, creating default if not exists"""
-    stmt = select(Group).where(Group.id == group_id)
-    result = await session.execute(stmt)
-    group = result.scalar_one_or_none()
+
+async def close_db() -> None:
+    """Close MongoDB connection."""
+    global _db
+    if _db:
+        _db.client.close()
+        logger.info("✓ MongoDB connection closed")
+
+
+async def create_indexes() -> None:
+    """Create all necessary indexes."""
+    if _db is None:
+        return
     
-    if not group:
-        group = Group(id=group_id, group_name="New Group")
-        session.add(group)
-        await session.commit()
-        await session.refresh(group)
+    try:
+        # Groups collection indexes
+        groups_col = _db.groups
+        await groups_col.create_index([("group_id", ASCENDING)], unique=True)
         
-    return group.to_pydantic()
+        # Members collection indexes
+        members_col = _db.members
+        await members_col.create_index([("group_id", ASCENDING), ("user_id", ASCENDING)], unique=True)
+        
+        # Bans collection indexes
+        bans_col = _db.bans
+        await bans_col.create_index([("group_id", ASCENDING), ("user_id", ASCENDING)], unique=True)
+        
+        # Warnings collection indexes
+        warnings_col = _db.warnings
+        await warnings_col.create_index([("group_id", ASCENDING), ("user_id", ASCENDING)])
+        
+        # Logs collection indexes
+        logs_col = _db.logs
+        await logs_col.create_index([("group_id", ASCENDING), ("timestamp", DESCENDING)])
+        
+        logger.info("✓ All MongoDB indexes created")
+    except Exception as e:
+        logger.error(f"✗ Index creation failed: {e}")
 
-async def update_welcome(session: AsyncSession, group_id: int, message: str):
-    stmt = select(Group).where(Group.id == group_id)
-    result = await session.execute(stmt)
-    group = result.scalar_one_or_none()
-    
-    if group:
-        group.welcome_msg = message
-        await session.commit()
 
-# --- New Features ---
+async def health_check() -> bool:
+    """Check MongoDB connection health."""
+    try:
+        if _db:
+            await _db.command("ping")
+            return True
+    except Exception as e:
+        logger.error(f"✗ Health check failed: {e}")
+    return False
 
-async def get_members(session: AsyncSession, group_id: int) -> List[MemberSchema]:
-    stmt = select(MemberModel).where(MemberModel.group_id == group_id)
-    result = await session.execute(stmt)
-    return [
-        MemberSchema(
-            user_id=m.user_id, full_name=m.full_name, username=m.username,
-            status=m.status, join_date=m.join_date
-        ) for m in result.scalars().all()
-    ]
 
-async def get_bans(session: AsyncSession, group_id: int) -> List[BanSchema]:
-    stmt = select(BanModel).where(BanModel.group_id == group_id)
-    result = await session.execute(stmt)
-    return [
-        BanSchema(user_id=b.user_id, reason=b.reason, banned_at=b.banned_at)
-        for b in result.scalars().all()
-    ]
+# ============ GROUP CONFIG OPERATIONS ============
 
-async def get_rules(session: AsyncSession, group_id: int) -> List[RuleSchema]:
-    stmt = select(RuleModel).where(RuleModel.group_id == group_id)
-    result = await session.execute(stmt)
-    return [
-        RuleSchema(id=r.id, text=r.text, created_at=r.created_at)
-        for r in result.scalars().all()
-    ]
+async def get_group_config(group_id: int) -> Optional[Dict[str, Any]]:
+    """Get group configuration."""
+    if _db is None:
+        return None
+    try:
+        doc = await _db.groups.find_one({"group_id": group_id})
+        return doc
+    except Exception as e:
+        logger.error(f"Error getting group config: {e}")
+        return None
 
-async def get_chat_history(session: AsyncSession, group_id: int, limit: int = 50) -> List[ChatMessageSchema]:
-    stmt = select(ChatMessageModel).where(ChatMessageModel.group_id == group_id).order_by(desc(ChatMessageModel.created_at)).limit(limit)
-    result = await session.execute(stmt)
-    msgs = result.scalars().all()
-    return [
-        ChatMessageSchema(
-            id=m.id, user_id=m.user_id, user_name=m.user_name,
-            text=m.text, created_at=m.created_at, is_admin_reply=m.is_admin_reply
-        ) for m in msgs
-    ][::-1] # Reverse to show oldest first
 
-async def add_chat_message(session: AsyncSession, group_id: int, user_id: int, user_name: str, text: str, is_admin: bool = False):
-    msg = ChatMessageModel(
-        group_id=group_id, user_id=user_id, user_name=user_name,
-        text=text, is_admin_reply=is_admin
-    )
-    session.add(msg)
-    await session.commit()
-
-async def seed_dummy_data(session: AsyncSession, group_id: int):
-    """Populate DB with fake data for testing"""
-    # 1. Ensure Group
-    await get_group_config(session, group_id)
-    
-    # 2. Add Members
-    names = ["Alice", "Bob", "Charlie", "David", "Eve", "Frank", "Grace"]
-    for i, name in enumerate(names):
-        m = MemberModel(
-            group_id=group_id, user_id=1000+i, full_name=name,
-            username=f"user_{name.lower()}", status="member",
-            join_date=datetime.utcnow() - timedelta(days=random.randint(1, 30))
+async def update_group_config(group_id: int, config: GroupConfig) -> bool:
+    """Create or update group configuration."""
+    if _db is None:
+        return False
+    try:
+        config.updated_at = datetime.utcnow()
+        result = await _db.groups.update_one(
+            {"group_id": group_id},
+            {"$set": config.model_dump()},
+            upsert=True
         )
-        session.add(m)
-    
-    # 3. Add Bans
-    b = BanModel(group_id=group_id, user_id=999, reason="Spamming links", banned_at=datetime.utcnow())
-    session.add(b)
-    
-    # 4. Add Rules
-    rules = ["No spamming", "Be respectful", "No NSFW content", "English only"]
-    for r in rules:
-        session.add(RuleModel(group_id=group_id, text=r))
-        
-    # 5. Add Chat History
-    messages = [
-        ("Alice", "Hello everyone!"),
-        ("Bob", "Hi Alice, welcome!"),
-        ("Charlie", "Is this the official group?"),
-        ("David", "Yes it is."),
-        ("Eve", "I have a question about the bot."),
-        ("Frank", "Ask away!"),
-    ]
-    for name, text in messages:
-        # Find user_id from seeded members (simple hack)
-        uid = 1000 + names.index(name) if name in names else 2000
-        session.add(ChatMessageModel(
-            group_id=group_id, user_id=uid, user_name=name, text=text,
-            created_at=datetime.utcnow() - timedelta(minutes=random.randint(1, 60))
-        ))
-        
-    await session.commit()
+        return result.modified_count > 0 or result.upserted_id is not None
+    except Exception as e:
+        logger.error(f"Error updating group config: {e}")
+        return False
 
-# Mock function for message retrieval (would normally connect to a message archive)
-async def get_recent_messages(group_id: int, since: datetime) -> List:
-    # In a real app, this would query a messages table
-    return []
+
+async def update_welcome(group_id: int, welcome_msg: str) -> bool:
+    """Update welcome message for a group."""
+    if _db is None:
+        return False
+    try:
+        result = await _db.groups.update_one(
+            {"group_id": group_id},
+            {"$set": {"welcome_msg": welcome_msg, "updated_at": datetime.utcnow()}},
+            upsert=True
+        )
+        return result.modified_count > 0 or result.upserted_id is not None
+    except Exception as e:
+        logger.error(f"Error updating welcome: {e}")
+        return False
+
+
+# ============ MEMBER OPERATIONS ============
+
+async def get_members(group_id: int) -> List[Dict[str, Any]]:
+    """Get all members of a group."""
+    if _db is None:
+        return []
+    try:
+        cursor = _db.members.find({"group_id": group_id})
+        return await cursor.to_list(length=10000)
+    except Exception as e:
+        logger.error(f"Error getting members: {e}")
+        return []
+
+
+async def add_or_update_member(group_id: int, member: MemberSchema) -> bool:
+    """Add or update a group member."""
+    if _db is None:
+        return False
+    try:
+        member_data = member.model_dump()
+        member_data["group_id"] = group_id
+        result = await _db.members.update_one(
+            {"group_id": group_id, "user_id": member.user_id},
+            {"$set": member_data},
+            upsert=True
+        )
+        return result.modified_count > 0 or result.upserted_id is not None
+    except Exception as e:
+        logger.error(f"Error adding/updating member: {e}")
+        return False
+
+
+# ============ BAN OPERATIONS ============
+
+async def get_bans(group_id: int) -> List[Dict[str, Any]]:
+    """Get all bans in a group."""
+    if _db is None:
+        return []
+    try:
+        cursor = _db.bans.find({"group_id": group_id})
+        return await cursor.to_list(length=10000)
+    except Exception as e:
+        logger.error(f"Error getting bans: {e}")
+        return []
+
+
+async def add_ban(group_id: int, ban: BanSchema) -> bool:
+    """Add a ban to a group."""
+    if _db is None:
+        return False
+    try:
+        ban_data = ban.model_dump()
+        ban_data["group_id"] = group_id
+        result = await _db.bans.update_one(
+            {"group_id": group_id, "user_id": ban.user_id},
+            {"$set": ban_data},
+            upsert=True
+        )
+        return result.modified_count > 0 or result.upserted_id is not None
+    except Exception as e:
+        logger.error(f"Error adding ban: {e}")
+        return False
+
+
+async def remove_ban(group_id: int, user_id: int) -> bool:
+    """Remove a ban from a user."""
+    if _db is None:
+        return False
+    try:
+        result = await _db.bans.delete_one({"group_id": group_id, "user_id": user_id})
+        return result.deleted_count > 0
+    except Exception as e:
+        logger.error(f"Error removing ban: {e}")
+        return False
+
+
+# ============ WARNING OPERATIONS ============
+
+async def add_warning(group_id: int, warning: WarningSchema) -> bool:
+    """Add a warning to a user."""
+    if _db is None:
+        return False
+    try:
+        warning_data = warning.model_dump()
+        warning_data["group_id"] = group_id
+        result = await _db.warnings.insert_one(warning_data)
+        return result.inserted_id is not None
+    except Exception as e:
+        logger.error(f"Error adding warning: {e}")
+        return False
+
+
+async def get_warning_count(group_id: int, user_id: int) -> int:
+    """Get warning count for a user."""
+    if _db is None:
+        return 0
+    try:
+        count = await _db.warnings.count_documents({"group_id": group_id, "user_id": user_id})
+        return count
+    except Exception as e:
+        logger.error(f"Error getting warning count: {e}")
+        return 0
+
+
+async def remove_warnings(group_id: int, user_id: int) -> bool:
+    """Remove all warnings for a user."""
+    if _db is None:
+        return False
+    try:
+        result = await _db.warnings.delete_many({"group_id": group_id, "user_id": user_id})
+        return result.deleted_count > 0
+    except Exception as e:
+        logger.error(f"Error removing warnings: {e}")
+        return False
+
+
+# ============ LOGGING OPERATIONS ============
+
+async def log_action(group_id: int, log: LogSchema) -> bool:
+    """Log a moderation action."""
+    if _db is None:
+        return False
+    try:
+        log_data = log.model_dump()
+        log_data["group_id"] = group_id
+        result = await _db.logs.insert_one(log_data)
+        return result.inserted_id is not None
+    except Exception as e:
+        logger.error(f"Error logging action: {e}")
+        return False
+
+
+async def get_logs(group_id: int, limit: int = 100) -> List[Dict[str, Any]]:
+    """Get recent moderation logs."""
+    if _db is None:
+        return []
+    try:
+        cursor = _db.logs.find({"group_id": group_id}).sort("timestamp", DESCENDING).limit(limit)
+        return await cursor.to_list(length=limit)
+    except Exception as e:
+        logger.error(f"Error getting logs: {e}")
+        return []
+
+
+# ============ RULES OPERATIONS ============
+
+async def add_rule(group_id: int, rule: RuleSchema) -> bool:
+    """Add a rule to a group."""
+    if _db is None:
+        return False
+    try:
+        rule_data = rule.model_dump()
+        rule_data["group_id"] = group_id
+        result = await _db.rules.insert_one(rule_data)
+        return result.inserted_id is not None
+    except Exception as e:
+        logger.error(f"Error adding rule: {e}")
+        return False
+
+
+async def get_rules(group_id: int) -> List[Dict[str, Any]]:
+    """Get all rules for a group."""
+    if _db is None:
+        return []
+    try:
+        cursor = _db.rules.find({"group_id": group_id}).sort("position", ASCENDING)
+        return await cursor.to_list(length=1000)
+    except Exception as e:
+        logger.error(f"Error getting rules: {e}")
+        return []
+
+
+# ============ CHAT MESSAGE OPERATIONS ============
+
+async def add_chat_message(group_id: int, message: ChatMessageSchema) -> bool:
+    """Archive a chat message."""
+    if _db is None:
+        return False
+    try:
+        msg_data = message.model_dump()
+        msg_data["group_id"] = group_id
+        result = await _db.chat_history.insert_one(msg_data)
+        return result.inserted_id is not None
+    except Exception as e:
+        logger.error(f"Error adding chat message: {e}")
+        return False
+
+
+async def get_chat_history(group_id: int, limit: int = 100) -> List[Dict[str, Any]]:
+    """Get recent chat history."""
+    if _db is None:
+        return []
+    try:
+        cursor = _db.chat_history.find({"group_id": group_id}).sort("created_at", DESCENDING).limit(limit)
+        return await cursor.to_list(length=limit)
+    except Exception as e:
+        logger.error(f"Error getting chat history: {e}")
+        return []
+
+
+# ============ BLACKLIST OPERATIONS ============
+
+async def add_to_blacklist(group_id: int, item: BlacklistedItemSchema) -> bool:
+    """Add sticker/GIF to blacklist."""
+    if _db is None:
+        return False
+    try:
+        item_data = item.model_dump()
+        item_data["group_id"] = group_id
+        result = await _db.blacklist.update_one(
+            {"group_id": group_id, "file_unique_id": item.file_unique_id},
+            {"$set": item_data},
+            upsert=True
+        )
+        return result.modified_count > 0 or result.upserted_id is not None
+    except Exception as e:
+        logger.error(f"Error adding to blacklist: {e}")
+        return False
+
+
+async def get_blacklist(group_id: int) -> List[Dict[str, Any]]:
+    """Get blacklist for a group."""
+    if _db is None:
+        return []
+    try:
+        cursor = _db.blacklist.find({"group_id": group_id})
+        return await cursor.to_list(length=10000)
+    except Exception as e:
+        logger.error(f"Error getting blacklist: {e}")
+        return []
+
+
+async def remove_from_blacklist(group_id: int, file_unique_id: str) -> bool:
+    """Remove item from blacklist."""
+    if _db is None:
+        return False
+    try:
+        result = await _db.blacklist.delete_one({"group_id": group_id, "file_unique_id": file_unique_id})
+        return result.deleted_count > 0
+    except Exception as e:
+        logger.error(f"Error removing from blacklist: {e}")
+        return False

@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from src.models.pydantic_models import GroupConfig
 
 from src.services.moderation import ModerationEngine
-from src.services.database import get_recent_messages, get_group_config
+from src.services.database import get_chat_history, get_group_config
 
 class SimulatedAction(BaseModel):
     user_id: int
@@ -37,7 +37,7 @@ class SimulationEngine:
     ) -> SimulationReport:
         # Get historical messages
         since = datetime.utcnow() - timedelta(hours=hours_back)
-        messages = await get_recent_messages(group_id, since)
+        messages = await get_chat_history(group_id, limit=100)
         
         if not messages:
             # For demo purposes, if no messages, we can't simulate much.
@@ -45,7 +45,7 @@ class SimulationEngine:
             pass
 
         # Create test config
-        base_config = await get_group_config(self.db, group_id)
+        base_config = await get_group_config(group_id)
         test_config = base_config.model_copy(deep=True)
         
         # Apply rule changes
