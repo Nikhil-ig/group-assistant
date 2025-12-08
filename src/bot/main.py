@@ -1,105 +1,190 @@
-# src/bot/main.py (bot mode only)
-import os
+# src/bot/main.py
 import asyncio
 import logging
-from dotenv import load_dotenv
+import time
+from contextlib import asynccontextmanager
+from typing import AsyncGenerator
+import aiohttp
+from prometheus_client import start_http_server, Counter, Histogram, Gauge
 from aiogram import Bot, Dispatcher
-from aiogram.types import BotCommand, ErrorEvent
-from aiogram.fsm.storage.memory import MemoryStorage
-
+from aiogram.fsm.storage.redis import RedisStorage
+from aiogram.types import BotCommand
 from src.config.settings import settings
-from src.services.database import init_db, AsyncSessionLocal
-from src.config.config_hot_reload import ConfigHotReloader
-from src.models.group import Group
-from sqlalchemy import select
+from src.services.database import init_db
+from src.services.cache_manager import CacheManager
+from src.services.metrics import MetricsCollector
+from src.services.rate_limiter import RateLimiter
+from src.services.config_hot_reload import ConfigHotReloader
+from src.handlers import admin, events, report, payments, simulation
+from src.utils.startup_checks import perform_startup_checks
 
-import logging
-from rich.logging import RichHandler
+logger = logging.getLogger("guardian_bot")
 
-# Configure Rich Logging
-logging.basicConfig(
-    level="INFO",
-    format="%(message)s",
-    datefmt="[%X]",
-    handlers=[RichHandler(rich_tracebacks=True)]
-)
-logger = logging.getLogger("rich")
+# Prometheus metrics
+REQUEST_COUNT = Counter('telegram_bot_requests_total', 'Total Bot Requests', ['command'])
+REQUEST_DURATION = Histogram('telegram_bot_request_duration_seconds', 'Request Duration')
+ACTIVE_USERS = Gauge('telegram_bot_active_users', 'Number of Active Users')
+BOT_UPTIME = Gauge('telegram_bot_uptime_seconds', 'Bot Uptime in Seconds')
 
-if not settings.BOT_TOKEN:
-    logger.error("? BOT_TOKEN not found!")
-    exit(1)
-
-bot = Bot(token=settings.BOT_TOKEN)
-dp = Dispatcher(storage=MemoryStorage())
-
-# Global Hot Reloader instance
-hot_reloader = None
-
-async def on_startup(bot: Bot):
-    global hot_reloader
-    await init_db()
+class BotManager:
+    def __init__(self):
+        self.start_time = time.time()
+        self.bot = Bot(token=settings.BOT_TOKEN)
+        self._session = None
+        
+    @property
+    async def session(self) -> aiohttp.ClientSession:
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=30.0),
+                connector=aiohttp.TCPConnector(limit=100),
+                headers={"User-Agent": "GuardianBot/1.0"}
+            )
+        return self._session
     
-    # Create a session for the hot reloader
-    session = AsyncSessionLocal()
-    hot_reloader = ConfigHotReloader(bot, session)
-    await hot_reloader.start_listener()
-    logger.info("? Config Hot-Reloader started")
+    async def close(self):
+        if self._session and not self._session.closed:
+            await self._session.close()
+        await self.bot.session.close()
 
-from src.handlers import admin, simulation, payments, events, report
+@asynccontextmanager
+async def lifespan(app: any) -> AsyncGenerator[None, None]:
+    """FastAPI lifespan context manager for proper startup/shutdown"""
+    try:
+        # Startup sequence
+        logger.info("[bold]🚀 Starting Guardian Bot[/]", extra={"markup": True})
+        
+        # Perform health checks
+        await perform_startup_checks()
+        
+        # Initialize services
+        await init_db()
+        cache_manager = CacheManager()
+        await cache_manager.initialize()
+        
+        metrics_collector = MetricsCollector()
+        rate_limiter = RateLimiter()
+        hot_reloader = ConfigHotReloader()
+        
+        # Start metrics server
+        start_http_server(settings.METRICS_PORT)
+        BOT_UPTIME.set(time.time() - bot_manager.start_time)
+        logger.info(f"[bold green]📈 Metrics server started on port {settings.METRICS_PORT}[/]", extra={"markup": True})
+        
+        # Register bot commands
+        await bot_manager.bot.set_my_commands([
+            BotCommand(command="start", description="Start the bot"),
+            BotCommand(command="help", description="Show help"),
+            BotCommand(command="settings", description="Bot settings"),
+            BotCommand(command="info", description="Group information"),
+            BotCommand(command="rules", description="Group rules"),
+            BotCommand(command="report", description="Report a message/user"),
+            BotCommand(command="dashboard", description="Open web dashboard"),
+            BotCommand(command="id", description="Show chat/user ID"),
+            BotCommand(command="admin", description="Admin panel")
+        ])
+        
+        # Start background tasks
+        asyncio.create_task(hot_reloader.start_listener())
+        asyncio.create_task(metrics_collector.collect_metrics())
+        
+        logger.info("[bold green]✅ Guardian Bot started successfully[/]", extra={"markup": True})
+        yield
+        
+    finally:
+        # Shutdown sequence
+        logger.info("[bold yellow]🛑 Shutting down Guardian Bot...[/]", extra={"markup": True})
+        
+        # Graceful shutdown with timeout
+        shutdown_tasks = [
+            cache_manager.close(),
+            bot_manager.close()
+        ]
+        
+        done, pending = await asyncio.wait(shutdown_tasks, timeout=10.0)
+        for task in pending:
+            task.cancel()
+            
+        logger.info("[bold yellow]✅ Guardian Bot shutdown complete[/]", extra={"markup": True})
 
-# ...
+# Initialize components
+bot_manager = BotManager()
+storage = RedisStorage.from_url(
+    settings.REDIS_URL,
+    connection_kwargs={"password": settings.REDIS_PASSWORD or None}
+)
+dp = Dispatcher(storage=storage)
+
+# Include routers
+dp.include_router(admin.router)
+dp.include_router(events.router)
+dp.include_router(report.router)
+dp.include_router(payments.router)
+dp.include_router(simulation.router)
+
+# Global middleware for metrics, logging, and rate limiting
+@dp.update.outer_middleware
+async def metrics_middleware(handler, event, data):
+    """Middleware for metrics collection, logging, and rate limiting"""
+    start_time = time.time()
+    chat_id = event.chat.id if hasattr(event, 'chat') else None
+    user_id = event.from_user.id if hasattr(event, 'from_user') else None
+    
+    try:
+        # Rate limiting check
+        rate_limiter = RateLimiter()
+        if await rate_limiter.is_rate_limited(user_id):
+            logger.warning(f"[bold yellow]⚠️ Rate limit exceeded for user {user_id}[/]", extra={"markup": True})
+            return
+        
+        # Execute handler
+        result = await handler(event, data)
+        
+        # Update metrics
+        if hasattr(event, 'message') and event.message.text:
+            command = event.message.text.split()[0].lower().strip('/')
+            REQUEST_COUNT.labels(command=command).inc()
+            
+        duration = time.time() - start_time
+        REQUEST_DURATION.observe(duration)
+        
+        if chat_id:
+            ACTIVE_USERS.inc()
+            
+        # Log successful request
+        if hasattr(event, 'message') and event.message:
+            logger.debug(
+                f"[bold cyan]✅ Processed[/] [green]{event.message.text}[/] from [bold yellow]{event.from_user.full_name}[/] "
+                f"(ID: {user_id}) in [bold magenta]{event.chat.title or 'Private'}[/] (ID: {chat_id}) - "
+                f"[bold green]{duration:.2f}s[/]",
+                extra={"markup": True}
+            )
+        
+        return result
+        
+    except Exception as e:
+        duration = time.time() - start_time
+        logger.error(
+            f"[bold red]❌ Failed to process update[/]: {str(e)} - [bold yellow]{duration:.2f}s[/]",
+            exc_info=True,
+            extra={"markup": True}
+        )
+        raise
 
 async def main():
-
-
-# ...
-
-    # Add logging middleware & Auto-Delete
-    @dp.update.outer_middleware
-    async def rich_logging_middleware(handler, event, data):
-        if event.message:
-            user = event.message.from_user
-            chat = event.message.chat
-            logger.info(f"[bold cyan]Command[/] from [bold yellow]{user.full_name}[/] (ID: {user.id}) in [bold magenta]{chat.title or 'Private'}[/] (ID: {chat.id}): [green]{event.message.text}[/]", extra={"markup": True})
-            
-            # Auto-Delete Logic
-            if event.message.text and event.message.text.startswith("/"):
-                async with AsyncSessionLocal() as session:
-                    stmt = select(Group).where(Group.id == chat.id)
-                    result = await session.execute(stmt)
-                    group = result.scalar_one_or_none()
-                    
-                    if group and group.auto_delete_commands:
-                        # Schedule delete (don't await to not block handler)
-                        asyncio.create_task(delete_later(event.message))
-
-        return await handler(event, data)
-
-    async def delete_later(msg, delay=2):
-        await asyncio.sleep(delay)
-        try:
-            await msg.delete()
-        except:
-            pass
-
-    # ...
-    
-    dp.include_router(admin.router)
-    dp.include_router(simulation.router)
-    dp.include_router(payments.router)
-    dp.include_router(events.router)
-    dp.include_router(report.router) # New Report Handler
-    dp.startup.register(on_startup)
-
-    # Global Error Handler
-    @dp.error()
-    async def global_error_handler(event: ErrorEvent):
-        logger.error(f"[bold red]Exception:[/]", exc_info=event.exception, extra={"markup": True})
-        # Optional: Notify admin or send to Sentry
-        return True # Suppress exception
-
-    logger.info("? Telegram Bot started")
-    await dp.start_polling(bot)
+    """Main entry point for the bot"""
+    try:
+        await dp.start_polling(
+            bot_manager.bot,
+            allowed_updates=dp.resolve_used_update_types(),
+            handle_signals=True,
+            close_bot_session=False
+        )
+    except (KeyboardInterrupt, SystemExit):
+        logger.info("[bold yellow]🛑 Bot stopped by user[/]", extra={"markup": True})
+    except Exception as e:
+        logger.critical(f"[bold red]🔥 Critical bot failure[/]: {str(e)}", exc_info=True, extra={"markup": True})
+        raise
 
 if __name__ == "__main__":
     asyncio.run(main())

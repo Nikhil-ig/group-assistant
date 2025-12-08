@@ -2,178 +2,155 @@
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bot Admin Dashboard</title>
-    <link rel="stylesheet" href="/static/css/style.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Guardian Bot Admin Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet" />
+    <link rel="icon" href="/static/favicon.ico" />
 </head>
 
 <body>
-
     <!-- Login / Select Group -->
-    <div id="loginCard" class="card" style="margin: auto; width: 400px; text-align: center;">
-        <h1 class="brand" style="justify-content: center;">? Bot Admin</h1>
-        <p class="text-muted" style="margin-bottom: 2rem;">Enter your Group ID to manage settings</p>
-        <input type="text" id="groupId" placeholder="-100..." style="text-align: center;">
-        <button onclick="loadGroup()" style="width: 100%;">Access Dashboard</button>
+    <div id="loginCard" class="card login-card">
+        <h1 class="brand">🛡️ Guardian Admin</h1>
+        <p class="text-muted">Enter your Telegram Group ID to begin</p>
+        <input type="text" id="groupId" placeholder="-1001234567890" inputmode="numeric" />
+        <button class="btn btn-primary" onclick="loadGroup()">Access Dashboard</button>
     </div>
 
     <!-- Main Dashboard -->
     <div id="dashboardContent" class="app-container hidden">
         <!-- Sidebar -->
-        <div class="sidebar">
-            <div class="brand">? Bot Admin</div>
-
-            <div class="nav-item active" onclick="switchTab('overview')">? Overview</div>
-            <div class="nav-item" onclick="switchTab('members')">? Members</div>
-            <div class="nav-item" onclick="switchTab('moderation')">? Moderation</div>
-            <div class="nav-item" onclick="switchTab('chat')">💬 Live Chat</div>
-            <div class="nav-item" onclick="switchTab('blacklist')">🚫 Blacklist</div>
-
-            <div style="flex: 1;"></div>
-
-            <div class="nav-item" onclick="seedData()">? Seed Data</div>
-            <div class="nav-item" onclick="location.reload()">? Logout</div>
-        </div>
-
-        <!-- Content Area -->
-        <div class="main-content">
-
-            <!-- Overview Tab -->
-            <div id="tab-overview" class="tab-content">
-                <h1 id="groupNameDisplay">Loading...</h1>
-
-                <div class="card">
-                    <h3>General Settings</h3>
-
-                    <label>Welcome Message</label>
-                    <textarea id="welcomeMsg" rows="3" placeholder="Enter a welcome message..."></textarea>
-
-                    <div class="flex-row" style="margin-top: 1rem;">
-                        <div style="flex: 1;">
-                            <label>Helpline Group ID</label>
-                            <input type="text" id="helplineId" placeholder="-100..." style="margin-bottom: 0;">
-                        </div>
-                        <div style="flex: 1; display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;">
-                            <input type="checkbox" id="autoDeleteToggle" style="width: auto; margin: 0;">
-                            <label for="autoDeleteToggle" style="margin: 0; cursor: pointer;">Auto-Delete
-                                Commands</label>
-                        </div>
-                    </div>
-
-                    <h3 style="margin-top: 2rem;">Advanced Moderation</h3>
-
-                    <!-- Night Mode -->
-                    <div class="card" style=" padding: 1rem; margin-bottom: 1rem;">
-                        <div class="flex-row" style="align-items: center; margin-bottom: 1rem;">
-                            <input type="checkbox" id="nightModeToggle" style="width: auto; margin: 0;">
-                            <label for="nightModeToggle" style="margin: 0 0 0 0.5rem; font-weight: 600;">Enable Night
-                                Mode</label>
-                        </div>
-                        <div class="flex-row" style="gap: 1rem;">
-                            <div style="flex: 1;">
-                                <label>Start Hour (0-23)</label>
-                                <input type="number" id="nightStart" min="0" max="23">
-                            </div>
-                            <div style="flex: 1;">
-                                <label>End Hour (0-23)</label>
-                                <input type="number" id="nightEnd" min="0" max="23">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Media Blocks -->
-                    <label style="font-weight: 600; margin-bottom: 0.5rem; display: block;">Block Media Types</label>
-                    <div class="flex-row" style="gap: 1rem; flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center;">
-                            <input type="checkbox" id="blockStickers" style="width: auto; margin: 0;">
-                            <label for="blockStickers" style="margin: 0 0 0 0.5rem;">Stickers</label>
-                        </div>
-                        <div style="display: flex; align-items: center;">
-                            <input type="checkbox" id="blockGifs" style="width: auto; margin: 0;">
-                            <label for="blockGifs" style="margin: 0 0 0 0.5rem;">GIFs</label>
-                        </div>
-                        <div style="display: flex; align-items: center;">
-                            <input type="checkbox" id="blockVoice" style="width: auto; margin: 0;">
-                            <label for="blockVoice" style="margin: 0 0 0 0.5rem;">Voice</label>
-                        </div>
-                        <div style="display: flex; align-items: center;">
-                            <input type="checkbox" id="blockLinks" style="width: auto; margin: 0;">
-                            <label for="blockLinks" style="margin: 0 0 0 0.5rem;">Links</label>
-                        </div>
-                    </div>
-
-                    <!-- Log Channel -->
-                    <div style="margin-top: 1.5rem;">
-                        <label>Log Channel ID (Optional)</label>
-                        <input type="text" id="logChannelId" placeholder="-100... (channel where logs will be sent)">
-                    </div>
-
-                    <button onclick="saveConfig()" style="margin-top: 2rem;">Save Changes</button>
-                </div>
-
-                <!-- Stats Cards -->
-                <div class="flex-row" style="gap: 1.5rem; margin-top: 2rem;">
-                    <div class="card"
-                        style="flex: 1; text-align: center; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none;">
-                        <div style="font-size: 1rem; opacity: 0.9; margin-bottom: 0.5rem;">👥 Active Members</div>
-                        <h2 id="memberCount" style="font-size: 3rem; margin: 0; font-weight: 700;">0</h2>
-                    </div>
-                    <div class="card"
-                        style="flex: 1; text-align: center; background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border: none;">
-                        <div style="font-size: 1rem; opacity: 0.9; margin-bottom: 0.5rem;">🚫 Total Bans</div>
-                        <h2 id="banCount" style="font-size: 3rem; margin: 0; font-weight: 700;">0</h2>
-                    </div>
-                    <div class="card"
-                        style="flex: 1; text-align: center; background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border: none;">
-                        <div style="font-size: 1rem; opacity: 0.9; margin-bottom: 0.5rem;">💬 Messages Today</div>
-                        <h2 id="messagesToday" style="font-size: 3rem; margin: 0; font-weight: 700;">0</h2>
-                    </div>
-                    <div class="card"
-                        style="flex: 1; text-align: center; background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%); color: white; border: none;">
-                        <div style="font-size: 1rem; opacity: 0.9; margin-bottom: 0.5rem;">🤖 Bot Status</div>
-                        <h2 id="activeStatus" style="font-size: 2rem; margin: 0; font-weight: 700;">Online</h2>
-                    </div>
-                </div>
+        <aside class="sidebar">
+            <div class="brand">🛡️ Guardian</div>
+            <nav class="nav">
+                <button class="nav-item active" data-tab="overview">📊 Overview</button>
+                <button class="nav-item" data-tab="members">👥 Members</button>
+                <button class="nav-item" data-tab="moderation">⚠️ Moderation</button>
+                <button class="nav-item" data-tab="chat">💬 Live Chat</button>
+                <button class="nav-item" data-tab="blacklist">🚫 Blacklist</button>
+            </nav>
+            <div class="nav-footer">
+                <button class="nav-item" onclick="seedData()">🧪 Seed Data</button>
+                <button class="nav-item" onclick="location.reload()">🚪 Logout</button>
             </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Overview Tab -->
+            <section id="tab-overview" class="tab-content active">
+                <header class="page-header">
+                    <h1 id="groupNameDisplay">Loading Group...</h1>
+                    <button class="btn btn-primary" onclick="saveConfig()">💾 Save Settings</button>
+                </header>
+
+                <!-- Settings Cards -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- General Settings -->
+                    <div class="card">
+                        <h2>💬 Welcome & Commands</h2>
+                        <label>Welcome Message</label>
+                        <textarea id="welcomeMsg" rows="3" placeholder="Welcome {name} to {group}!"></textarea>
+                        <div class="form-row">
+                            <div>
+                                <label>Helpline Group ID</label>
+                                <input type="text" id="helplineId" placeholder="-100..." />
+                            </div>
+                            <div class="toggle-group">
+                                <input type="checkbox" id="autoDeleteToggle" />
+                                <label for="autoDeleteToggle">Auto-delete bot commands</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Advanced Moderation -->
+                    <div class="card">
+                        <h2>🌙 Night Mode</h2>
+                        <div class="toggle-group">
+                            <input type="checkbox" id="nightModeToggle" />
+                            <label for="nightModeToggle">Enable Night Mode</label>
+                        </div>
+                        <div class="form-row">
+                            <div>
+                                <label>Start Hour</label>
+                                <input type="number" id="nightStart" min="0" max="23" />
+                            </div>
+                            <div>
+                                <label>End Hour</label>
+                                <input type="number" id="nightEnd" min="0" max="23" />
+                            </div>
+                        </div>
+
+                        <h2 style="margin-top: 1.5rem;">🚫 Block Media Types</h2>
+                        <div class="media-blocks">
+                            <label><input type="checkbox" id="blockStickers" /> Stickers</label>
+                            <label><input type="checkbox" id="blockGifs" /> GIFs</label>
+                            <label><input type="checkbox" id="blockVoice" /> Voice</label>
+                            <label><input type="checkbox" id="blockLinks" /> Links</label>
+                        </div>
+
+                        <h2 style="margin-top: 1.5rem;">📝 Log Channel</h2>
+                        <input type="text" id="logChannelId" placeholder="-100... (optional)" />
+                    </div>
+                </div>
+
+                <!-- Stats -->
+                <div class="stats-grid">
+                    <div class="stat-card stat-blue">
+                        <span>👥 Active Members</span>
+                        <h2 id="memberCount">0</h2>
+                    </div>
+                    <div class="stat-card stat-red">
+                        <span>🚫 Total Bans</span>
+                        <h2 id="banCount">0</h2>
+                    </div>
+                    <div class="stat-card stat-green">
+                        <span>💬 Messages Today</span>
+                        <h2 id="messagesToday">0</h2>
+                    </div>
+                    <div class="stat-card stat-purple">
+                        <span>🤖 Bot Status</span>
+                        <h2 id="activeStatus">Online</h2>
+                    </div>
+                </div>
+            </section>
 
             <!-- Members Tab -->
-            <div id="tab-members" class="tab-content hidden">
-                <h1>Active Members</h1>
-                <div class="card">
-                    <div id="membersList">Loading...</div>
-                </div>
-            </div>
+            <section id="tab-members" class="tab-content">
+                <h1>👥 Members</h1>
+                <div class="card" id="membersList">Loading...</div>
+            </section>
 
             <!-- Moderation Tab -->
-            <div id="tab-moderation" class="tab-content hidden">
-                <h1>Moderation</h1>
-                <div class="flex-row" style="align-items: flex-start;">
-                    <div class="card" style="flex: 1;">
-                        <h3>Banned Users</h3>
+            <section id="tab-moderation" class="tab-content">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="card">
+                        <h2>🚨 Banned Users</h2>
                         <div id="bansList">Loading...</div>
                     </div>
-                    <div class="card" style="flex: 1;">
-                        <h3>Group Rules</h3>
+                    <div class="card">
+                        <h2>📜 Group Rules</h2>
                         <div id="rulesList">Loading...</div>
                     </div>
                 </div>
-            </div>
+            </section>
 
             <!-- Blacklist Tab -->
-            <div id="tab-blacklist" class="tab-content hidden">
-                <h1>Blacklisted Items</h1>
+            <section id="tab-blacklist" class="tab-content">
                 <div class="card">
                     <div class="alert alert-info">
-                        To add items, reply to a sticker or GIF in Telegram with <code>/blacklist</code>.
+                        📌 Add items by replying to a sticker/GIF in Telegram with <code>/blacklist</code>
                     </div>
                     <div class="table-responsive">
-                        <table class="table table-striped" id="blacklistTable">
+                        <table class="table" id="blacklistTable">
                             <thead>
                                 <tr>
+                                    <th>Preview</th>
                                     <th>Type</th>
-                                    <th>File ID (Unique)</th>
+                                    <th>File ID</th>
                                     <th>Added By</th>
                                     <th>Action</th>
                                 </tr>
@@ -182,23 +159,24 @@
                         </table>
                     </div>
                 </div>
-            </div>
+            </section>
 
             <!-- Chat Tab -->
-            <div id="tab-chat" class="tab-content hidden">
-                <h1>Live Chat</h1>
+            <section id="tab-chat" class="tab-content">
+                <h1>💬 Live Chat</h1>
                 <div class="chat-container">
                     <div id="chatBox" class="chat-box"></div>
-                    <div class="flex-row">
-                        <input type="text" id="chatInput" placeholder="Type a reply as Admin..."
-                            style="margin-bottom: 0;">
-                        <button onclick="sendReply()">Send</button>
+                    <div class="chat-input">
+                        <input type="text" id="chatInput" placeholder="Send a message as admin..." />
+                        <button class="btn btn-primary" onclick="sendReply()">Send</button>
                     </div>
                 </div>
-            </div>
-
-        </div>
+            </section>
+        </main>
     </div>
+
+    <!-- Toast Notification (Optional Enhancement) -->
+    <div id="toast" class="toast hidden"></div>
 
     <script src="/static/js/app.js"></script>
 </body>

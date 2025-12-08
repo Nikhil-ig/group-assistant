@@ -46,12 +46,18 @@ async def check_moderation(msg: Message) -> bool:
         log_channel = group.log_channel_id
         violation = None
         
-        # 1. Blacklist Check (Specific Items)
+        # 1. Blacklist Check (Specific Items & Packs)
         file_id = None
-        if msg.sticker: file_id = msg.sticker.file_unique_id
-        elif msg.animation: file_id = msg.animation.file_unique_id
+        pack_name = None
+        
+        if msg.sticker:
+            file_id = msg.sticker.file_unique_id
+            pack_name = msg.sticker.set_name
+        elif msg.animation:
+            file_id = msg.animation.file_unique_id
         
         if file_id:
+            # Check individual item blacklist
             stmt_bl = select(BlacklistedItem).where(
                 BlacklistedItem.group_id == msg.chat.id,
                 BlacklistedItem.file_unique_id == file_id
@@ -59,6 +65,17 @@ async def check_moderation(msg: Message) -> bool:
             blacklisted = (await session.execute(stmt_bl)).scalar_one_or_none()
             if blacklisted:
                 violation = "Blacklisted Item"
+            
+            # Check sticker pack blacklist
+            if not violation and pack_name:
+                stmt_pack = select(BlacklistedItem).where(
+                    BlacklistedItem.group_id == msg.chat.id,
+                    BlacklistedItem.pack_name == pack_name,
+                    BlacklistedItem.type == "sticker_pack"
+                )
+                pack_blacklisted = (await session.execute(stmt_pack)).scalar_one_or_none()
+                if pack_blacklisted:
+                    violation = "Blacklisted Pack"
 
         # 2. Night Mode
         if not violation and group.night_mode_enabled:

@@ -208,35 +208,120 @@ async function seedData() {
     refreshAll();
 }
 
+// async function loadBlacklist() {
+//     const groupId = document.getElementById('groupId').value;
+//     const tbody = document.querySelector('#blacklistTable tbody');
+//     tbody.innerHTML = '<tr><td colspan="5">Loading...</td></tr>';
+
+//     try {
+//         const response = await fetch(`/api/groups/${groupId}/blacklist`);
+//         const items = await response.json();
+
+//         tbody.innerHTML = '';
+//         items.forEach(item => {
+//             const row = `
+//                 <tr>
+//                     <td><img src="/api/groups/${groupId}/blacklist/preview/${item.id}" style="width:50px;height:50px;object-fit:cover;border-radius:4px;" onerror="this.style.display='none'"/></td>
+//                     <td>${item.type}</td>
+//                     <td><code>${item.file_unique_id}</code></td>
+//                     <td>${item.added_by}</td>
+//                     <td>
+//                         <button class="btn-sm btn-danger" onclick="deleteBlacklistItem(${item.id})">Remove</button>
+//                     </td>
+//                 </tr>`;
+//             tbody.innerHTML += row;
+//         });
+
+//         if (items.length === 0) {
+//             tbody.innerHTML = '<tr><td colspan="5">No blacklisted items found.</td></tr>';
+//         }
+//     } catch (error) {
+//         tbody.innerHTML = '<tr><td colspan="5">Error loading blacklist.</td></tr>';
+//     }
+// }
+
 async function loadBlacklist() {
     const groupId = document.getElementById('groupId').value;
     const tbody = document.querySelector('#blacklistTable tbody');
-    tbody.innerHTML = '<tr><td colspan="4">Loading...</td></tr>';
+
+    // Show loading state
+    tbody.innerHTML = `
+        <tr>
+            <td colspan="5" style="text-align:center; padding: 1rem;">
+                <div class="spinner-border spinner-border-sm" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                Loading blacklist...
+            </td>
+        </tr>
+    `;
 
     try {
         const response = await fetch(`/api/groups/${groupId}/blacklist`);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
         const items = await response.json();
 
-        tbody.innerHTML = '';
+        if (!Array.isArray(items) || items.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="5" style="text-align:center; padding: 1rem;">
+                        No blacklisted items found.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
         items.forEach(item => {
-            const row = `<tr>
-                <td>${item.type}</td>
-                <td><code>${item.file_unique_id}</code></td>
-                <td>${item.added_by}</td>
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
                 <td>
-                    <button class="btn-sm btn-danger" onclick="deleteBlacklistItem(${item.id})">Remove</button>
+                    <img 
+                        loading="lazy"
+                        src="/api/groups/${groupId}/blacklist/preview/${item.id}"
+                        alt="Preview"
+                        style="width:50px; height:50px; object-fit:cover; border-radius:4px;"
+                        onerror="this.src='/images/placeholder.png'; this.onerror=null;"
+                    />
                 </td>
-            </tr>`;
-            tbody.innerHTML += row;
+                <td>${escapeHtml(item.type)}</td>
+                <td><code>${escapeHtml(item.file_unique_id)}</code></td>
+                <td>${escapeHtml(String(item.added_by))}</td>
+                <td>
+                    <button class="btn-sm btn-danger" type="button" onclick="deleteBlacklistItem(${item.id})">
+                        Remove
+                    </button>
+                </td>
+            `;
+            fragment.appendChild(tr);
         });
 
-        if (items.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4">No blacklisted items found.</td></tr>';
-        }
+        tbody.innerHTML = "";
+        tbody.appendChild(fragment);
+
     } catch (error) {
-        tbody.innerHTML = '<tr><td colspan="4">Error loading blacklist.</td></tr>';
+        console.error("Blacklist Load Error:", error);
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="5" style="text-align:center; color:red; padding: 1rem;">
+                    Failed to load blacklist. Please try again.
+                </td>
+            </tr>
+        `;
     }
 }
+
+// Helper to prevent XSS (optional but recommended)
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
 
 async function deleteBlacklistItem(itemId) {
     if (!confirm('Are you sure you want to remove this item from the blacklist?')) return;

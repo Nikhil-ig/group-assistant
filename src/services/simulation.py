@@ -2,7 +2,9 @@ from typing import List, Dict, Any
 from datetime import datetime, timedelta
 from pydantic import BaseModel
 
-from src.models.group import GroupConfig
+# from src.models.group import GroupConfig
+from src.models.pydantic_models import GroupConfig
+
 from src.services.moderation import ModerationEngine
 from src.services.database import get_recent_messages, get_group_config
 

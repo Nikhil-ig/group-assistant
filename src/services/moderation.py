@@ -2,7 +2,8 @@ from typing import Optional
 from aiogram.types import Message
 from pydantic import BaseModel
 
-from src.models.group import GroupConfig
+# from src.models.group import GroupConfig
+from src.models.pydantic_models import GroupConfig
 
 class ModerationAction(BaseModel):
     type: str  # delete, kick, ban, warn

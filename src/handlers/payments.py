@@ -1,3 +1,4 @@
+# src/handlers/payments.py
 import json
 from aiogram import Router, F
 from aiogram.types import Message, LabeledPrice, ContentType
@@ -13,6 +14,11 @@ PREMIUM_PRICE = LabeledPrice(label="Premium Subscription", amount=500)  # $5.00
 
 @router.message(Command("premium"))
 async def premium_offer(msg: Message):
+    # Check if payments are enabled
+    if not settings.ENABLE_PAYMENT_PROCESSING:
+        await msg.reply("💎 Premium features are not available at the moment.")
+        return
+    
     # Check if already premium (mock check)
     # if await db.is_premium(msg.chat.id):
     #     await msg.reply("? You already have premium features!")
@@ -34,6 +40,10 @@ async def premium_offer(msg: Message):
 
 @router.message(F.content_type == ContentType.SUCCESSFUL_PAYMENT)
 async def payment_success(msg: Message):
+    # Only process if payments are enabled
+    if not settings.ENABLE_PAYMENT_PROCESSING:
+        return
+        
     payload = json.loads(msg.successful_payment.invoice_payload)
     group_id = payload["group_id"]
     
@@ -49,10 +59,10 @@ async def payment_success(msg: Message):
     
     # Notify group
     await msg.answer(
-        "?? <b>Premium activated!</b> New features:\n"
+        "✅ <b>Premium activated!</b> New features:\n"
         "• Advanced AI moderation\n"
         "• Custom media welcome messages\n"
         "• Priority support\n"
         "Use /settings to configure",
-        parse_mode="Markdown"
+        parse_mode="HTML"
     )
