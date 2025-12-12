@@ -236,14 +236,12 @@ class ConfigHotReloader:
         async with self._lock:
             try:
                 logger.info(f"[bold blue]🔄 Processing config update for group {group_id}[/]", extra={"markup": True})
-                
-                # Get fresh config from database (MongoDB now)
+                # Get fresh config from database
                 config_data = await get_group_config(group_id)
                 if config_data:
                     config = GroupConfig(**config_data)
                     # Update local cache
                     self.local_cache[group_id] = json.loads(config.model_dump_json())
-                
                 # Update Redis cache with TTL
                 if await self._ensure_redis_connection():
                     await self.redis.setex(
@@ -251,13 +249,14 @@ class ConfigHotReloader:
                         300,  # 5 minutes TTL
                         json.dumps(config.model_dump(mode='json'))
                     )
-                
-                # Clear related caches
+                # Clear related caches including admin cache
                 await self._clear_related_caches(group_id)
                 
+                # Trigger admin backfill if needed
+                # (This could be a separate process to avoid blocking)
+                # TODO: Consider making this async without waiting
                 logger.info(f"[bold green]✅ Config updated for group {group_id}[/]", extra={"markup": True})
                 return config
-                
             except Exception as e:
                 logger.error(
                     f"[bold red]❌ Failed to process config update for group {group_id}[/]: {str(e)}",
@@ -265,7 +264,7 @@ class ConfigHotReloader:
                     extra={"markup": True}
                 )
                 raise
-    
+        
     async def _clear_related_caches(self, group_id: int):
         """Clear caches related to this group"""
         try:

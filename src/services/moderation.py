@@ -1,3 +1,5 @@
+# src/services/moderation.py
+
 from typing import Optional
 from aiogram.types import Message
 from pydantic import BaseModel

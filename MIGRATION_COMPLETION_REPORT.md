@@ -3,6 +3,12 @@
 ## Executive Summary
 ✅ **Migration Complete**: Successfully transitioned Telegram bot from PostgreSQL + SQLAlchemy to MongoDB + Motor async driver. All critical infrastructure in place, ready for testing with MongoDB instance.
 
+# Update your bot's info in BotFather
+```
+/setprivacy - Disable (this is crucial for group moderation)
+/setcommands - Set your command list
+```
+
 ## Completion Statistics
 - **Total Tasks**: 10
 - **Completed**: 9 (90%)

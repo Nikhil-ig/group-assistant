@@ -1,12 +1,20 @@
+# src/models/group.py
+
 from pydantic import BaseModel, Field
-from typing import Optional
-from datetime import datetime
+from typing import Optional, List
+from datetime import datetime, timezone
 
 
 class AntiSpamConfig(BaseModel):
     threshold: int = 5
     window_sec: int = 10
     enabled: bool = True
+
+
+class RuleSchema(BaseModel):
+    text: str
+    position: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
 class GroupConfig(BaseModel):
@@ -28,6 +36,17 @@ class GroupConfig(BaseModel):
     premium_months: int = 0
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
+    member_count: int = 0
+    admins: List[int] = Field(default_factory=list)  # Add this field
+    allow_whitelist_override: bool = True  # Allow whitelisted users to bypass restrictions
+    default_restrictions: List[str] = Field(default_factory=list)  # Default restrictions for new members
+    
+    # Advanced settings features
+    welcome_msg: Optional[str] = None
+    rules: List[RuleSchema] = Field(default_factory=list)  
+    log_channel_id: Optional[int] = None
+    blacklist: List[str] = Field(default_factory=list)
+
 
     class Config:
         from_attributes = True
@@ -42,6 +61,11 @@ class MemberSchema(BaseModel):
     join_date: datetime = Field(default_factory=datetime.utcnow)
     last_active: datetime = Field(default_factory=datetime.utcnow)
     message_count: int = 0
+    # New fields for per-feature restrictions
+    restricted_features: List[str] = Field(default_factory=list)  # e.g., ["links", "stickers", "gifs", "voice", "bio_links"]
+    restriction_reason: Optional[str] = None
+    restriction_set_by: Optional[int] = None
+    restriction_set_at: Optional[datetime] = None
 
 
 class BanSchema(BaseModel):
@@ -57,11 +81,6 @@ class WarningSchema(BaseModel):
     reason: str
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
-
-class RuleSchema(BaseModel):
-    text: str
-    position: int = 0
-    created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
 class ChatMessageSchema(BaseModel):
@@ -90,3 +109,5 @@ class LogSchema(BaseModel):
     reason: str = "No reason provided"
     duration: Optional[int] = None
     timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+

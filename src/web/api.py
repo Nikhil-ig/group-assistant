@@ -14,13 +14,13 @@ import logging
 from typing import Optional, List, Dict, Any
 from src.web.auth import validate_telegram_hash
 from src.services.database import (
-    get_group_config, update_welcome,
+    get_group_config, update_group_config, update_welcome,
     get_members, get_bans, get_rules, get_chat_history, add_chat_message,
     init_db, close_db
 )
-from src.models.group import GroupConfig, MemberSchema, BanSchema, RuleSchema, ChatMessageSchema, AntiSpamConfig
+from src.models.group import GroupConfig, MemberSchema, BanSchema, RuleSchema, ChatMessageSchema, AntiSpamConfig, BlacklistedItemSchema, LogSchema
 from src.models.pydantic_models import (
-    GroupConfig, MemberSchema, BanSchema, RuleSchema, ChatMessageSchema, AntiSpamConfig
+    GroupConfig, MemberSchema, BanSchema, RuleSchema, ChatMessageSchema, AntiSpamConfig 
 )
 from src.config.settings import settings
 from contextlib import asynccontextmanager
@@ -310,91 +310,31 @@ async def get_group(group_id: int):
         raise HTTPException(status_code=500, detail="Failed to fetch group info")
 
 @app.put("/api/groups/{group_id}/config", tags=["Groups"])
-async def update_group_config(
-    group_id: int, 
-    req: UpdateGroupRequest, 
-    db: AsyncSession = Depends(get_db)
-):
-    """Update group configuration"""
+@app.put("/api/groups/{group_id}/config", tags=["Groups"])
+async def update_group_config_endpoint(group_id: int, req: UpdateGroupRequest):
+    """Update group configuration using MongoDB only"""
     try:
-        stmt = select(Group).where(Group.id == group_id)
-        result = await db.execute(stmt)
-        group = result.scalar_one_or_none()
-        
-        if not group:
-            logger.warning(f"⚠️ Group {group_id} not found for config update")
-            raise HTTPException(status_code=404, detail="Group not found")
-        
-        # Update fields if provided
-        update_fields = {}
-        
-        if req.welcome_msg is not None: 
-            group.welcome_msg = req.welcome_msg
-            update_fields["welcome_msg"] = req.welcome_msg
-        
-        if req.anti_spam is not None: 
-            group.anti_spam_config = req.anti_spam.model_dump()
-            update_fields["anti_spam"] = req.anti_spam.model_dump()
-        
-        if req.helpline_group_id is not None: 
-            group.helpline_group_id = req.helpline_group_id
-            update_fields["helpline_group_id"] = req.helpline_group_id
-        
-        if req.auto_delete_commands is not None: 
-            group.auto_delete_commands = req.auto_delete_commands
-            update_fields["auto_delete_commands"] = req.auto_delete_commands
-        
-        if req.night_mode_enabled is not None: 
-            group.night_mode_enabled = req.night_mode_enabled
-            update_fields["night_mode_enabled"] = req.night_mode_enabled
-        
-        if req.night_mode_start is not None: 
-            group.night_mode_start = req.night_mode_start
-            update_fields["night_mode_start"] = req.night_mode_start
-        
-        if req.night_mode_end is not None: 
-            group.night_mode_end = req.night_mode_end
-            update_fields["night_mode_end"] = req.night_mode_end
-        
-        if req.block_stickers is not None: 
-            group.block_stickers = req.block_stickers
-            update_fields["block_stickers"] = req.block_stickers
-        
-        if req.block_gifs is not None: 
-            group.block_gifs = req.block_gifs
-            update_fields["block_gifs"] = req.block_gifs
-        
-        if req.block_voice is not None: 
-            group.block_voice = req.block_voice
-            update_fields["block_voice"] = req.block_voice
-        
-        if req.block_links is not None: 
-            group.block_links = req.block_links
-            update_fields["block_links"] = req.block_links
-        
-        if req.log_channel_id is not None: 
-            group.log_channel_id = req.log_channel_id
-            update_fields["log_channel_id"] = req.log_channel_id
-        
-        await db.commit()
-        logger.info(f"✅ Updated config for group {group_id}: {update_fields}")
-        return {"status": "updated", "updated_fields": list(update_fields.keys())}
-        
-    except SQLAlchemyError as e:
-        await db.rollback()
-        logger.error(f"❌ Database error updating group {group_id} config: {str(e)}")
-        raise HTTPException(status_code=500, detail="Database error")
+        config = await get_group_config(group_id)
+        if not config:
+            config = GroupConfig(group_id=group_id, group_name=f"Group {group_id}")
+        # Update config fields from request
+        for field, value in req.model_dump(exclude_unset=True).items():
+            setattr(config, field, value)
+        success = await update_group_config(group_id, config)
+        if not success:
+            raise HTTPException(status_code=500, detail="Failed to update group config")
+        logger.info(f"✅ Updated config for group {group_id}")
+        return {"success": True, "group_id": group_id}
     except Exception as e:
-        await db.rollback()
-        logger.error(f"❌ Unexpected error updating group {group_id} config: {str(e)}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        logger.error(f"Failed to update group config: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 # --- Blacklist Management Endpoints ---
 @app.get("/api/groups/{group_id}/blacklist", response_model=List[BlacklistSchema], tags=["Blacklist"])
 async def get_blacklist(group_id: int, db: AsyncSession = Depends(get_db)):
     """Get all blacklisted items for a group"""
     try:
-        stmt = select(BlacklistedItem).where(BlacklistedItem.group_id == group_id)
+        stmt = select(BlacklistedItemSchema).where(BlacklistedItemSchema.group_id == group_id)
         result = await db.execute(stmt)
         items = result.scalars().all()
         logger.info(f"📋 Retrieved {len(items)} blacklisted items for group {group_id}")
@@ -424,9 +364,9 @@ async def add_to_blacklist(
     """Add an item to the blacklist"""
     try:
         # Check if already blacklisted
-        stmt = select(BlacklistedItem).where(
-            BlacklistedItem.group_id == group_id,
-            BlacklistedItem.file_unique_id == request.file_unique_id
+        stmt = select(BlacklistedItemSchema).where(
+            BlacklistedItemSchema.group_id == group_id,
+            BlacklistedItemSchema.file_unique_id == request.file_unique_id
         )
         existing = (await db.execute(stmt)).scalar_one_or_none()
         
@@ -435,7 +375,7 @@ async def add_to_blacklist(
             raise HTTPException(status_code=400, detail="Item already blacklisted")
         
         # Create new blacklist item
-        item = BlacklistedItem(
+        item = BlacklistedItemSchema(
             group_id=group_id,
             file_unique_id=request.file_unique_id,
             file_id=request.file_id,
@@ -476,9 +416,9 @@ async def delete_blacklist_item(
 ):
     """Remove an item from the blacklist"""
     try:
-        stmt = select(BlacklistedItem).where(
-            BlacklistedItem.id == item_id, 
-            BlacklistedItem.group_id == group_id
+        stmt = select(BlacklistedItemSchema).where(
+            BlacklistedItemSchema.id == item_id, 
+            BlacklistedItemSchema.group_id == group_id
         )
         result = await db.execute(stmt)
         item = result.scalar_one_or_none()
@@ -510,9 +450,9 @@ async def get_blacklist_preview(
 ):
     """Get preview URL for blacklisted sticker/GIF"""
     try:
-        stmt = select(BlacklistedItem).where(
-            BlacklistedItem.id == item_id,
-            BlacklistedItem.group_id == group_id
+        stmt = select(BlacklistedItemSchema).where(
+            BlacklistedItemSchema.id == item_id,
+            BlacklistedItemSchema.group_id == group_id
         )
         result = await db.execute(stmt)
         item = result.scalar_one_or_none()
@@ -558,7 +498,7 @@ async def ban_user(
         await bot.ban_chat_member(chat_id=group_id, user_id=request.user_id)
         
         # Add ban record to database
-        ban_record = Ban(
+        ban_record = BanSchema(
             group_id=group_id,
             user_id=request.user_id,
             reason=request.reason,
@@ -567,19 +507,19 @@ async def ban_user(
         db.add(ban_record)
         
         # Update member status if exists
-        stmt = select(Member).where(Member.user_id == request.user_id, Member.group_id == group_id)
+        stmt = select(MemberSchema).where(MemberSchema.user_id == request.user_id, MemberSchema.group_id == group_id)
         result = await db.execute(stmt)
         member = result.scalar_one_or_none()
-        
+    
         if member:
-            member.status = "banned"
+            MemberSchema.status = "banned"
         
         await db.commit()
         
         logger.info(f"🔨 User {request.user_id} banned from group {group_id} - Reason: {request.reason}")
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=request.user_id,
@@ -623,7 +563,7 @@ async def kick_user(
         logger.info(f"👢 User {request.user_id} kicked from group {group_id} - Reason: {request.reason}")
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=request.user_id,
@@ -675,7 +615,7 @@ async def mute_user(
         )
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=request.user_id,
@@ -744,7 +684,7 @@ async def warn_user(
         if count >= 3:
             await bot.ban_chat_member(chat_id=group_id, user_id=request.user_id)
             
-            ban_record = Ban(
+            ban_record = BanSchema(
                 group_id=group_id,
                 user_id=request.user_id,
                 reason="Exceeded warning limit",
@@ -752,14 +692,14 @@ async def warn_user(
             )
             db.add(ban_record)
             
-            stmt_member = select(Member).where(
-                Member.user_id == request.user_id, 
-                Member.group_id == group_id
+            stmt_member = select(MemberSchema).where(
+                MemberSchema.user_id == request.user_id, 
+                MemberSchema.group_id == group_id
             )
             member = (await db.execute(stmt_member)).scalar_one_or_none()
             
             if member:
-                member.status = "banned"
+                MemberSchema.status = "banned"
             
             response_data["banned"] = True
             response_data["message"] = "User banned after exceeding warning limit (3/3)"
@@ -771,7 +711,7 @@ async def warn_user(
         
         # Log the action
         action = "BAN" if response_data["banned"] else "WARN"
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=request.user_id,
@@ -835,7 +775,7 @@ async def purge_messages(
         logger.info(f"🧹 Purged {deleted_count} messages in group {group_id}")
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -876,7 +816,7 @@ async def pin_message(
         logger.info(f"📌 Message {request.message_id} pinned in group {group_id}")
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -918,7 +858,7 @@ async def unpin_message(
         logger.info(f"📌 Message {request.message_id} unpinned in group {group_id}")
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -947,7 +887,7 @@ async def unpin_message(
 async def get_rules(group_id: int, db: AsyncSession = Depends(get_db)):
     """Get all rules for a group"""
     try:
-        stmt = select(Rule).where(Rule.group_id == group_id).order_by(Rule.position)
+        stmt = select(RuleSchema).where(RuleSchema.group_id == group_id).order_by(RuleSchema.position)
         result = await db.execute(stmt)
         return result.scalars().all()
     except Exception as e:
@@ -958,28 +898,28 @@ async def get_rules(group_id: int, db: AsyncSession = Depends(get_db)):
 async def create_rule(group_id: int, rule: RuleCreateRequest, db: AsyncSession = Depends(get_db)):
     """Create a new rule for a group"""
     try:
-        new_rule = Rule(
+        new_rule = RuleSchema(
             group_id=group_id,
-            text=rule.text,
-            position=rule.position
+            text=RuleSchema.text,
+            position=RuleSchema.position
         )
         db.add(new_rule)
         await db.commit()
         await db.refresh(new_rule)
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
             action="RULE_ADD",
-            reason=f"Added rule: {rule.text}",
+            reason=f"Added rule: {RuleSchema.text}",
             timestamp=datetime.utcnow()
         )
         db.add(log_entry)
         await db.commit()
         
-        logger.info(f"✅ Created rule {new_rule.id} for group {group_id}")
+        logger.info(f"✅ Created rule {RuleSchema.id} for group {group_id}")
         return new_rule
     except Exception as e:
         await db.rollback()
@@ -990,7 +930,7 @@ async def create_rule(group_id: int, rule: RuleCreateRequest, db: AsyncSession =
 async def update_rule(group_id: int, rule_id: int, update_data: RuleUpdateRequest, db: AsyncSession = Depends(get_db)):
     """Update a rule in a group"""
     try:
-        stmt = select(Rule).where(Rule.id == rule_id, Rule.group_id == group_id)
+        stmt = select(RuleSchema).where(RuleSchema.id == rule_id, RuleSchema.group_id == group_id)
         result = await db.execute(stmt)
         rule = result.scalar_one_or_none()
         
@@ -998,16 +938,16 @@ async def update_rule(group_id: int, rule_id: int, update_data: RuleUpdateReques
             raise HTTPException(status_code=404, detail="Rule not found")
         
         if update_data.text is not None:
-            rule.text = update_data.text
+            RuleSchema.text = update_data.text
         
         if update_data.position is not None:
-            rule.position = update_data.position
+            RuleSchema.position = update_data.position
         
         await db.commit()
         await db.refresh(rule)
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -1029,7 +969,7 @@ async def update_rule(group_id: int, rule_id: int, update_data: RuleUpdateReques
 async def delete_rule(group_id: int, rule_id: int, db: AsyncSession = Depends(get_db)):
     """Delete a rule from a group"""
     try:
-        stmt = select(Rule).where(Rule.id == rule_id, Rule.group_id == group_id)
+        stmt = select(RuleSchema).where(RuleSchema.id == rule_id, RuleSchema.group_id == group_id)
         result = await db.execute(stmt)
         rule = result.scalar_one_or_none()
         
@@ -1040,7 +980,7 @@ async def delete_rule(group_id: int, rule_id: int, db: AsyncSession = Depends(ge
         await db.commit()
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -1063,7 +1003,7 @@ async def delete_rule(group_id: int, rule_id: int, db: AsyncSession = Depends(ge
 async def get_automod_config(group_id: int, db: AsyncSession = Depends(get_db)):
     """Get auto-moderation configuration for a group"""
     try:
-        stmt = select(Group).where(Group.id == group_id)
+        stmt = select(GroupConfig).where(GroupConfig.id == group_id)
         result = await db.execute(stmt)
         group = result.scalar_one_or_none()
         
@@ -1071,7 +1011,7 @@ async def get_automod_config(group_id: int, db: AsyncSession = Depends(get_db)):
             raise HTTPException(status_code=404, detail="Group not found")
         
         # Extract auto-moderation config from group
-        config = group.anti_spam_config or {}
+        config = GroupConfig.anti_spam_config or {}
         
         return AutoModerationConfig(
             enabled=config.get("enabled", False),
@@ -1090,7 +1030,7 @@ async def get_automod_config(group_id: int, db: AsyncSession = Depends(get_db)):
 async def update_automod_config(group_id: int, config: AutoModerationConfig, db: AsyncSession = Depends(get_db)):
     """Update auto-moderation configuration for a group"""
     try:
-        stmt = select(Group).where(Group.id == group_id)
+        stmt = select(GroupConfig).where(GroupConfig.id == group_id)
         result = await db.execute(stmt)
         group = result.scalar_one_or_none()
         
@@ -1098,7 +1038,7 @@ async def update_automod_config(group_id: int, config: AutoModerationConfig, db:
             raise HTTPException(status_code=404, detail="Group not found")
         
         # Update anti_spam_config
-        group.anti_spam_config = {
+        GroupConfig.anti_spam_config = {
             "enabled": config.enabled,
             "threshold": config.spam_threshold,
             "window_sec": config.spam_window_seconds,
@@ -1111,7 +1051,7 @@ async def update_automod_config(group_id: int, config: AutoModerationConfig, db:
         await db.commit()
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -1134,7 +1074,7 @@ async def update_automod_config(group_id: int, config: AutoModerationConfig, db:
 async def get_welcome_config(group_id: int, db: AsyncSession = Depends(get_db)):
     """Get welcome message configuration for a group"""
     try:
-        stmt = select(Group).where(Group.id == group_id)
+        stmt = select(GroupConfig).where(GroupConfig.id == group_id)
         result = await db.execute(stmt)
         group = result.scalar_one_or_none()
         
@@ -1142,8 +1082,8 @@ async def get_welcome_config(group_id: int, db: AsyncSession = Depends(get_db)):
             raise HTTPException(status_code=404, detail="Group not found")
         
         return WelcomeConfig(
-            enabled=bool(group.welcome_msg),
-            message=group.welcome_msg or "Welcome {name} to {group}!",
+            enabled=bool(GroupConfig.welcome_msg),
+            message=GroupConfig.welcome_msg or "Welcome {name} to {group}!",
             delete_previous=True
         )
     except Exception as e:
@@ -1154,19 +1094,19 @@ async def get_welcome_config(group_id: int, db: AsyncSession = Depends(get_db)):
 async def update_welcome_config(group_id: int, config: WelcomeConfig, db: AsyncSession = Depends(get_db)):
     """Update welcome message configuration for a group"""
     try:
-        stmt = select(Group).where(Group.id == group_id)
+        stmt = select(GroupConfig).where(GroupConfig.id == group_id)
         result = await db.execute(stmt)
         group = result.scalar_one_or_none()
         
         if not group:
             raise HTTPException(status_code=404, detail="Group not found")
         
-        group.welcome_msg = config.message if config.enabled else None
+        GroupConfig.welcome_msg = config.message if config.enabled else None
         
         await db.commit()
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -1201,7 +1141,7 @@ async def scan_messages(
         logger.info(f"🔍 Scanned {request.limit} messages in group {group_id}, found {violations} violations")
         
         # Log the action
-        log_entry = Log(
+        log_entry = LogSchema(
             group_id=group_id,
             admin_id=0,  # System
             user_id=0,
@@ -1237,35 +1177,35 @@ async def get_group_statistics(
     try:
         # Get comprehensive statistics
         stmt_members = select(
-            func.count().filter(Member.status == "member").label("active"),
-            func.count().filter(Member.status == "banned").label("banned"),
-            func.count().filter(Member.status == "left").label("left"),
-            func.max(Member.join_date).label("newest"),
-            func.min(Member.join_date).label("oldest")
-        ).where(Member.group_id == group_id)
+            func.count().filter(MemberSchema.status == "member").label("active"),
+            func.count().filter(MemberSchema.status == "banned").label("banned"),
+            func.count().filter(MemberSchema.status == "left").label("left"),
+            func.max(MemberSchema.join_date).label("newest"),
+            func.min(MemberSchema.join_date).label("oldest")
+        ).where(MemberSchema.group_id == group_id)
         member_stats = (await db.execute(stmt_members)).first()
         
         # Get message statistics
         stmt_messages = select(
             func.count().label("total"),
-            func.count().filter(func.date(ChatMessage.created_at) == datetime.utcnow().date()).label("today"),
-            func.count().filter(ChatMessage.is_deleted == True).label("deleted")
-        ).where(ChatMessage.group_id == group_id)
+            func.count().filter(func.date(ChatMessageSchema.created_at) == datetime.utcnow().date()).label("today"),
+            func.count().filter(ChatMessageSchema.is_deleted == True).label("deleted")
+        ).where(ChatMessageSchema.group_id == group_id)
         msg_stats = (await db.execute(stmt_messages)).first()
         
         # Get moderation statistics
         stmt_mod = select(
             func.count().filter(Warning.created_at >= datetime.utcnow() - timedelta(days=7)).label("warnings_7d"),
-            func.count().filter(Ban.banned_at >= datetime.utcnow() - timedelta(days=7)).label("bans_7d")
+            func.count().filter(BanSchema.banned_at >= datetime.utcnow() - timedelta(days=7)).label("bans_7d")
         ).where(Warning.group_id == group_id)
         mod_stats = (await db.execute(stmt_mod)).first()
         
         # Get activity statistics
         stmt_activity = select(
-            func.avg(ChatMessage.created_at).label("avg_time"),
-            func.count().filter(ChatMessage.created_at >= datetime.utcnow() - timedelta(hours=1)).label("active_1h"),
-            func.count().filter(ChatMessage.created_at >= datetime.utcnow() - timedelta(days=1)).label("active_24h")
-        ).where(ChatMessage.group_id == group_id)
+            func.avg(ChatMessageSchema.created_at).label("avg_time"),
+            func.count().filter(ChatMessageSchema.created_at >= datetime.utcnow() - timedelta(hours=1)).label("active_1h"),
+            func.count().filter(ChatMessageSchema.created_at >= datetime.utcnow() - timedelta(days=1)).label("active_24h")
+        ).where(ChatMessageSchema.group_id == group_id)
         activity_stats = (await db.execute(stmt_activity)).first()
         
         # Calculate growth rate
@@ -1315,7 +1255,7 @@ async def get_moderation_logs(
 ):
     """Get real moderation logs for the group"""
     try:
-        stmt = select(Log).where(Log.group_id == group_id).order_by(Log.timestamp.desc()).limit(limit)
+        stmt = select(LogSchema).where(LogSchema.group_id == group_id).order_by(LogSchema.timestamp.desc()).limit(limit)
         result = await db.execute(stmt)
         logs = result.scalars().all()
         return logs

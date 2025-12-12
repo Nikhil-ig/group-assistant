@@ -3,6 +3,8 @@ from pydantic_settings import BaseSettings
 from typing import Optional, List
 import os
 import json
+import datetime as time
+
 
 class Settings(BaseSettings):
     HOTRELOAD_SECRET: str = "default-secret-change-me"
@@ -12,7 +14,7 @@ class Settings(BaseSettings):
     INSTANCE_ID: str = os.getenv("HOSTNAME", "local")
     
     # Database configuration (MongoDB)
-    MONGODB_URL: str = "mongodb://localhost:27017/botdb"
+    MONGODB_URL: str = os.getenv("MONGODB_URL", "mongodb://localhost:27017/botdb")
     
     # Redis configuration
     REDIS_URL: str
@@ -65,6 +67,9 @@ class Settings(BaseSettings):
     # Environment
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
+
+    # import socket
+    # INSTANCE_ID = f"{socket.gethostname()}-{int(time.time())}"
     
     class Config:
         env_file = ".env"
